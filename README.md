@@ -92,7 +92,7 @@ Recordings can be up to **five minutes** long. You can record again while the pr
 
 Changing focus after finishing can prevent automatic insertion; click the intended field and use F10. Elevated applications may reject input from an unelevated VTD. **Pause** in the tray menu stops recording, prevents pending insertion and lets the shortcuts pass through to other apps.
 
-VTD temporarily backs up the clipboard in RAM, pastes the transcript and restores the original contents. Common text, HTML, bitmap/PNG screenshots and copied file paths are supported. Newly copied content takes priority over restoration. Unsupported private clipboard formats block insertion to preserve the original data. Restoration follows the destination's clipboard read, with a two-second fallback; unusual clipboard handling may require compatibility testing.
+VTD temporarily backs up the clipboard in RAM, pastes the transcript and restores the original contents. Common text, HTML, bitmap/PNG screenshots and copied file paths are supported. Files copied in File Explorer are restored by path without their stream-only contents; files copied from virtual folders such as ZIP archives still block insertion. Newly copied content takes priority over restoration. Unsupported private clipboard formats block insertion to preserve the original data. Restoration follows the destination's clipboard read, with a two-second fallback; unusual clipboard handling may require compatibility testing.
 
 ## Settings
 

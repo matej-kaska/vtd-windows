@@ -73,6 +73,14 @@ fn snapshot() -> Result<Vec<Data>> {
     unsafe {
         let dib = IsClipboardFormatAvailable(8) != 0 || IsClipboardFormatAvailable(17) != 0;
         let dib_v5 = IsClipboardFormatAvailable(17) != 0;
+        // Explorer can offer copied files as stream-only FileContents, which
+        // GetClipboardData cannot return. When CF_HDROP still names the files,
+        // restore the paths without that stream and the descriptor that points to it.
+        let file_contents = RegisterClipboardFormatW(windows_sys::w!("FileContents"));
+        let skip_file_streams = IsClipboardFormatAvailable(15) != 0
+            && file_contents != 0
+            && IsClipboardFormatAvailable(file_contents) != 0
+            && GetClipboardData(file_contents).is_null();
         let mut format = 0;
         loop {
             SetLastError(0);
@@ -86,10 +94,19 @@ fn snapshot() -> Result<Vec<Data>> {
             }
             let mut name = [0u16; 80];
             let len = GetClipboardFormatNameW(format, name.as_mut_ptr(), name.len() as i32);
-            if len > 0
-                && ["DataObject", "Ole Private Data"]
-                    .iter()
-                    .any(|s| name[..len as usize].iter().copied().eq(s.encode_utf16()))
+            let named = |names: &[&str]| {
+                len > 0
+                    && names
+                        .iter()
+                        .any(|s| name[..len as usize].iter().copied().eq(s.encode_utf16()))
+            };
+            if named(&["DataObject", "Ole Private Data"])
+                || (skip_file_streams
+                    && named(&[
+                        "FileContents",
+                        "FileGroupDescriptorW",
+                        "FileGroupDescriptor",
+                    ]))
             {
                 continue;
             }
@@ -504,6 +521,34 @@ mod tests {
             assert!(prepare(hwnd, "must not replace clipboard", hwnd).is_err());
             assert_eq!(GetClipboardSequenceNumber(), sequence);
             assert_eq!(&read(hwnd, png)[..8], original[1].1.as_slice());
+            let file_contents = RegisterClipboardFormatW(wide("FileContents").as_ptr());
+            let descriptor = RegisterClipboardFormatW(wide("FileGroupDescriptorW").as_ptr());
+            let write_files = |paths: bool| {
+                let mut values = vec![(descriptor, vec![1, 0, 0, 0])];
+                if paths {
+                    values.push(original[3].clone());
+                }
+                write(hwnd, &values);
+                let _open = Open::new(hwnd).unwrap();
+                // Like Explorer's stream-only FileContents: listed, but never rendered.
+                SetClipboardData(file_contents, null_mut());
+            };
+            write_files(true);
+            prepare(hwnd, "explorer files", hwnd).unwrap();
+            let _ = read(hwnd, 13);
+            restore(hwnd).unwrap();
+            assert_eq!(
+                &read(hwnd, 15)[..original[3].1.len()],
+                original[3].1.as_slice()
+            );
+            assert_eq!(IsClipboardFormatAvailable(file_contents), 0);
+            assert_eq!(IsClipboardFormatAvailable(descriptor), 0);
+            // Without paths, FileContents is the only copy of the data.
+            write_files(false);
+            let sequence = GetClipboardSequenceNumber();
+            assert!(prepare(hwnd, "must keep virtual files", hwnd).is_err());
+            assert_eq!(GetClipboardSequenceNumber(), sequence);
+            assert_ne!(IsClipboardFormatAvailable(file_contents), 0);
             DestroyWindow(hwnd);
         }
     }
